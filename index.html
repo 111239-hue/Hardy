@@ -1,0 +1,607 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🧠 記憶翻牌</title>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #10182b;
+      font-family: "Noto Sans TC", "Microsoft JhengHei", Arial, sans-serif;
+      color: white;
+      display: flex;
+      justify-content: center;
+    }
+
+    #game {
+      position: relative;
+      width: min(100%, 560px);
+      background: #17243a;
+      border: 3px solid #344968;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 15px 50px #0008;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 18px;
+      background: linear-gradient(90deg, #10233c, #1e4260);
+    }
+
+    .brand {
+      font-size: 22px;
+      font-weight: 900;
+      color: #65f3d1;
+    }
+
+    .stat {
+      font-weight: bold;
+      color: #c8d8ef;
+    }
+
+    .stat b {
+      color: #ffe45e;
+      font-size: 24px;
+    }
+
+    #board {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      padding: 18px;
+    }
+
+    .card {
+      aspect-ratio: 3 / 4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 48px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #3b5bdb, #5f3dc4);
+      border: 3px solid #91a7ff;
+      cursor: pointer;
+      user-select: none;
+      transition: transform .2s, background .2s;
+    }
+
+    .card:hover {
+      transform: translateY(-3px);
+    }
+
+    .card .face {
+      visibility: hidden;
+    }
+
+    .card.flipped {
+      background: #f8f9fa;
+      border-color: #ffe45e;
+    }
+
+    .card.flipped .face {
+      visibility: visible;
+    }
+
+    .card.matched {
+      background: #d3f9d8;
+      border-color: #51cf66;
+      cursor: default;
+    }
+
+    .card.matched .face {
+      visibility: visible;
+    }
+
+    .card.shake {
+      animation: shake .4s;
+    }
+
+    @keyframes shake {
+      25% { translate: -6px 0; }
+      75% { translate: 6px 0; }
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+      background: #0b1222e6;
+    }
+
+    .overlay h1 {
+      margin: 0;
+      font-size: 44px;
+    }
+
+    .overlay p {
+      margin: 0;
+      font-size: 20px;
+      color: #c8d8ef;
+    }
+
+    #startScreen h1 {
+      color: #74c0fc;
+    }
+
+    #winScreen h1 {
+      color: #ffa94d;
+    }
+
+    #loseScreen h1 {
+      color: #ff6b6b;
+    }
+
+    .overlay button {
+      margin-top: 12px;
+      padding: 12px 34px;
+      font-size: 22px;
+      font-weight: 900;
+      color: #10182b;
+      background: linear-gradient(#fff36b, #ffc940);
+      border: none;
+      border-radius: 999px;
+      box-shadow: 0 5px 0 #c08a00;
+      cursor: pointer;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="game">
+
+    <div class="topbar">
+      <span class="brand">🧠 記憶翻牌</span>
+      <span id="timerStat" class="stat hidden">⏱ <b id="timer">60</b></span>
+      <span class="stat">步數 <b id="moves">0</b> / <b id="maxMoves">20</b></span>
+    </div>
+
+    <div id="board"></div>
+
+    <div id="startScreen" class="overlay">
+      <h1>🧠 記憶翻牌</h1>
+      <p>找出 6 對一樣的牌！</p>
+      <p>一次翻兩張，20 步內全部配對就贏</p>
+      <button id="startBtn">▶ 開始</button>
+    </div>
+
+    <div id="winScreen" class="overlay hidden">
+      <h1>🏆 你贏了！</h1>
+      <p id="winText">全部配對成功！</p>
+      <button class="againBtn">↻ 再玩一次</button>
+    </div>
+
+    <div id="loseScreen" class="overlay hidden">
+      <h1>💥 步數用完了</h1>
+      <p>再試一次吧！</p>
+      <button class="againBtn">↻ 再玩一次</button>
+    </div>
+
+  </div>
+
+  <script>
+    const board = document.getElementById("board");
+    const startScreen = document.getElementById("startScreen");
+    const startBtn = document.getElementById("startBtn");
+
+    // ===== GAME SETTINGS =====
+
+    const maxMoves = 20;
+
+    // 可愛 Emoji：每種會出現兩張
+    const emojis = ["🐱", "🐰", "🐻", "🍓", "🍩", "🧁"];
+
+    // 取得 HTML 元素
+    const movesText = document.getElementById("moves");
+    const maxMovesText = document.getElementById("maxMoves");
+    const winScreen = document.getElementById("winScreen");
+    const loseScreen = document.getElementById("loseScreen");
+    const againBtns = document.querySelectorAll(".againBtn");
+
+    // ===== GAME VARIABLES =====
+
+    let playing = false;
+    let flippedCards = [];
+    let waiting = false;
+    let moves = 0;
+
+    maxMovesText.textContent = maxMoves;
+
+    // 更新步數
+    function updateMoves() {
+      movesText.textContent = moves;
+    }
+
+    // ===== CUTE STYLE EFFECTS =====
+
+    const cuteStyle = document.createElement("style");
+
+    cuteStyle.textContent = `
+      .cute-card {
+        position: relative;
+        overflow: hidden;
+      }
+
+      .cute-card.cute-pop {
+        animation: cutePop 0.35s ease;
+      }
+
+      @keyframes cutePop {
+        0% { transform: scale(1); }
+        50% { transform: scale(1.12) rotate(3deg); }
+        100% { transform: scale(1); }
+      }
+
+      .cute-card.matched {
+        animation: cuteMatched 0.5s ease;
+      }
+
+      @keyframes cuteMatched {
+        0% { transform: scale(1); }
+        50% { transform: scale(1.15); }
+        100% { transform: scale(1); }
+      }
+
+      .cute-sparkle {
+        position: absolute;
+        pointer-events: none;
+        font-size: 18px;
+        z-index: 10;
+        animation: sparkleFly 0.8s ease-out forwards;
+      }
+
+      @keyframes sparkleFly {
+        0% {
+          opacity: 1;
+          transform: translate(0, 0) scale(0.5);
+        }
+        100% {
+          opacity: 0;
+          transform: translate(var(--move-x), var(--move-y)) scale(1.5);
+        }
+      }
+
+      .cute-toast {
+        position: fixed;
+        top: 15%;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #fff0f6;
+        color: #d63384;
+        border: 2px solid #ffb6d5;
+        border-radius: 20px;
+        padding: 12px 24px;
+        font-size: 20px;
+        font-weight: bold;
+        z-index: 9999;
+        pointer-events: none;
+        box-shadow: 0 4px 12px rgba(255, 105, 180, 0.2);
+        animation: toastPop 0.4s ease;
+      }
+
+      @keyframes toastPop {
+        0% { opacity: 0; transform: translate(-50%, -20px) scale(0.7); }
+        100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      }
+
+      .cute-message {
+        color: #d63384;
+        font-size: 20px;
+        font-weight: bold;
+        text-align: center;
+        margin: 12px;
+      }
+
+      .win-step-count {
+        color: #ff69a6;
+        font-size: 22px;
+        font-weight: bold;
+        text-align: center;
+        margin: 15px;
+      }
+    `;
+
+    document.head.appendChild(cuteStyle);
+
+    // ===== CUTE MESSAGES =====
+
+    const cuteMessages = [
+      "🌸 You are amazing!",
+      "💖 Super cute!",
+      "✨ Great job!",
+      "🧸 Lovely match!",
+      "🎀 Fantastic!"
+    ];
+
+    // 建立提示訊息
+    const toast = document.createElement("div");
+    toast.className = "cute-toast";
+    toast.style.display = "none";
+    document.body.appendChild(toast);
+
+    // 顯示可愛提示
+    function showToast(message) {
+      toast.textContent = message;
+      toast.style.display = "block";
+
+      toast.style.animation = "none";
+      void toast.offsetWidth;
+      toast.style.animation = "toastPop 0.4s ease";
+
+      setTimeout(function () {
+        toast.style.display = "none";
+      }, 1200);
+    }
+
+    // 翻牌閃亮特效
+    function addSparkles(card) {
+      const sparkles = ["✨", "⭐", "💖", "🌸"];
+
+      for (let i = 0; i < 4; i++) {
+        const sparkle = document.createElement("span");
+
+        sparkle.className = "cute-sparkle";
+        sparkle.textContent = sparkles[i];
+
+        sparkle.style.left = (20 + Math.random() * 60) + "%";
+        sparkle.style.top = (20 + Math.random() * 60) + "%";
+
+        sparkle.style.setProperty(
+          "--move-x",
+          (Math.random() * 60 - 30) + "px"
+        );
+
+        sparkle.style.setProperty(
+          "--move-y",
+          (Math.random() * 60 - 30) + "px"
+        );
+
+        card.appendChild(sparkle);
+
+        setTimeout(function () {
+          sparkle.remove();
+        }, 800);
+      }
+    }
+
+    // 勝利或失敗畫面加入可愛文字
+    function setCuteScreenMessage(screen, message) {
+      let messageElement = screen.querySelector(".cute-message");
+
+      if (!messageElement) {
+        messageElement = document.createElement("p");
+        messageElement.className = "cute-message";
+        screen.appendChild(messageElement);
+      }
+
+      messageElement.textContent = message;
+    }
+
+    // ===== SHUFFLE =====
+
+    function shuffle(list) {
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+
+      return list;
+    }
+
+    // ===== WIN AND LOSE =====
+
+    function winGame() {
+      playing = false;
+
+      setCuteScreenMessage(
+        winScreen,
+        "🎉 AMAZING! You matched everything! 💖"
+      );
+
+      let stepMessage = winScreen.querySelector(".win-step-count");
+
+      if (!stepMessage) {
+        stepMessage = document.createElement("p");
+        stepMessage.className = "win-step-count";
+        winScreen.appendChild(stepMessage);
+      }
+
+      stepMessage.textContent = "👣 You finished in " + moves + " steps! 💕";
+
+      winScreen.classList.remove("hidden");
+
+      showToast("🏆 YOU WIN! 🌸");
+    }
+
+    function loseGame() {
+      playing = false;
+
+      setCuteScreenMessage(
+        loseScreen,
+        "🥺 Don't give up! Try again! 💕"
+      );
+
+      loseScreen.classList.remove("hidden");
+
+      showToast("💗 Better luck next time!");
+    }
+
+    // ===== BUILD BOARD =====
+
+    function buildBoard() {
+      board.innerHTML = "";
+
+      const cards = shuffle([...emojis, ...emojis]);
+
+      cards.forEach(function (emoji) {
+        const card = document.createElement("div");
+
+        card.className = "card cute-card";
+        card.dataset.emoji = emoji;
+
+        card.innerHTML =
+          '<span class="face">' + emoji + "</span>";
+
+        card.addEventListener("click", function () {
+
+          if (!playing) {
+            return;
+          }
+
+          if (waiting) {
+            return;
+          }
+
+          if (
+            card.classList.contains("flipped") ||
+            card.classList.contains("matched")
+          ) {
+            return;
+          }
+
+          // 翻開牌片
+          card.classList.add("flipped");
+
+          // 可愛翻牌動畫
+          card.classList.add("cute-pop");
+
+          setTimeout(function () {
+            card.classList.remove("cute-pop");
+          }, 350);
+
+          // 閃亮特效
+          addSparkles(card);
+
+          flippedCards.push(card);
+
+          if (flippedCards.length < 2) {
+            return;
+          }
+
+          const firstCard = flippedCards[0];
+          const secondCard = flippedCards[1];
+
+          // 每翻完兩張，步數 +1
+          moves++;
+          updateMoves();
+
+          // ===== MATCH =====
+
+          if (
+            firstCard.dataset.emoji === secondCard.dataset.emoji
+          ) {
+
+            firstCard.classList.add("matched");
+            secondCard.classList.add("matched");
+
+            flippedCards = [];
+
+            const randomMessage =
+              cuteMessages[
+                Math.floor(Math.random() * cuteMessages.length)
+              ];
+
+            showToast(randomMessage);
+
+            // 檢查是否全部配對成功
+            const matchedCards =
+              board.querySelectorAll(".matched");
+
+            if (matchedCards.length === 12) {
+              winGame();
+              return;
+            }
+
+            if (moves >= maxMoves) {
+              loseGame();
+            }
+
+          } else {
+
+            waiting = true;
+
+            setTimeout(function () {
+
+              firstCard.classList.remove("flipped");
+              secondCard.classList.remove("flipped");
+
+              flippedCards = [];
+              waiting = false;
+
+              if (moves >= maxMoves) {
+                loseGame();
+              }
+
+            }, 1000);
+          }
+        });
+
+        board.appendChild(card);
+      });
+    }
+
+    // ===== RESET GAME =====
+
+    function restartGame() {
+
+      moves = 0;
+      updateMoves();
+
+      flippedCards = [];
+      waiting = false;
+
+      winScreen.classList.add("hidden");
+      loseScreen.classList.add("hidden");
+
+      startScreen.classList.add("hidden");
+
+      toast.style.display = "none";
+
+      playing = true;
+
+      buildBoard();
+    }
+
+    // ===== START BUTTON =====
+
+    startBtn.addEventListener("click", function () {
+      startScreen.classList.add("hidden");
+      playing = true;
+    });
+
+    // ===== AGAIN BUTTONS =====
+
+    againBtns.forEach(function (button) {
+      button.addEventListener("click", function () {
+        restartGame();
+      });
+    });
+
+    // ===== INITIALIZE GAME =====
+
+    updateMoves();
+
+    buildBoard();
+  </script>
+
+</body>
+</html>
